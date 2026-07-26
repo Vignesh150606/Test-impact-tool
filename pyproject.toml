@@ -1,0 +1,19 @@
+[project]
+name = "test-impact-tool"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "networkx>=3.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+
+[tool.setuptools.packages.find]
+# Without this, setuptools' flat-layout auto-discovery sees demo_repo/
+# (which contains its own __init__.py-bearing packages) as a second
+# top-level package alongside test_impact_tool, and refuses to build:
+# "Multiple top-level packages discovered in a flat-layout: ['demo_repo',
+# 'test_impact_tool']". demo_repo is a fixture, not a distributable
+# package, so it's explicitly excluded rather than shipped.
+include = ["test_impact_tool*"]

@@ -1,0 +1,69 @@
+# Demonstrates the tool doing its actual job in CI: on a pull request,
+# run only the tests affected by the diff. On main/master (i.e. after a
+# merge), fall back to the FULL suite - selective testing speeds up PR
+# feedback, but the final merge gate should never rely on it alone.
+# Static analysis can miss things (dynamic imports, see README limitations),
+# so main is the safety net that catches anything selective testing missed.
+name: Selective Tests
+
+on:
+  pull_request:
+    branches: [main, master]
+  push:
+    branches: [main, master]
+
+jobs:
+  select-and-run:
+    # Only runs the SELECTIVE subset on pull requests.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # full history needed - the tool diffs against the PR base
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install tool dependencies
+        run: pip install -e . --break-system-packages
+
+      - name: Install demo_repo dependencies
+        run: pip install pytest --break-system-packages
+
+      - name: Run test impact analysis and execute affected tests
+        run: |
+          cd demo_repo
+          python -m test_impact_tool --base origin/${{ github.base_ref }} --head HEAD > impact_report.txt
+          cat impact_report.txt
+
+          # Extract the suggested pytest command and run it.
+          # If the tool found no affected tests, this is a no-op - that's
+          # correct, not a bug (e.g. a README-only change).
+          SUGGESTED_CMD=$(grep -A1 "Suggested command" impact_report.txt | tail -1)
+          if [ -n "$SUGGESTED_CMD" ]; then
+            eval "$SUGGESTED_CMD"
+          else
+            echo "No affected tests to run."
+          fi
+
+  full-suite-on-main:
+    # The safety net: after merge, ALWAYS run everything, never trust
+    # selective testing as the final gate.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install pytest --break-system-packages
+
+      - name: Run full test suite
+        run: |
+          cd demo_repo
+          python -m pytest -v

@@ -1,0 +1,9 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# demo_repo is its OWN git repo (needed for realistic diffs) - see
+# demo_repo/setup_demo_history.sh for why we don't track its .git here.
+demo_repo/.git/
