@@ -1,12 +1,23 @@
- #test-impact-tool
+# test-impact-tool
+
+![Python](https://img.shields.io/badge/python-3.11%2B-blue)
+![License: MIT](https://img.shields.io/badge/license-MIT-green)
+![Tests](https://img.shields.io/badge/tests-26%20passing-brightgreen)
+![Dependencies](https://img.shields.io/badge/dependencies-networkx%20only-lightgrey)
+
+<!--
+Live CI badge — works once this is pushed to GitHub and the workflow
+below has run at least once. Update <you>/<repo> if either differs.
+![CI](https://github.com/<you>/test-impact-tool/actions/workflows/selective-tests.yml/badge.svg)
+-->
 
 A CLI tool that looks at a git diff and tells you the **minimal set of
 test files** that actually need to run to validate that change — instead
 of running your whole test suite on every commit.
 
 Built as a demonstration project for SDET-style work: static analysis,
-dependency-graph reasoning, and CI tooling, validated end-to-end against
-a real repo with real, measured before/after numbers (not invented ones).
+dependency-graph reasoning, and CI tooling — validated end-to-end against
+a real repo with real, measured before/after numbers, not invented ones.
 
 ```
 $ python -m test_impact_tool --repo demo_repo --base HEAD~1 --head HEAD
@@ -26,6 +37,16 @@ Suggested command (3 test file(s)):
   pytest tests/test_api.py tests/test_math_utils.py tests/test_service.py
 ```
 
+**At a glance**
+
+| | |
+|---|---|
+| Language | Python 3.11+, standard library `ast` — no bytecode tricks, no coverage plugin |
+| Dependencies | `networkx` only |
+| External services | None — fully local, offline static analysis |
+| Validated | 26 unit tests, plus a real bug injected into a demo repo to confirm selective ≡ full suite on failures |
+| Measured impact | 15 → 8 tests, ~5x wall-clock speedup on the bundled demo (numbers you can reproduce yourself, see below) |
+
 ## Table of contents
 
 - [How it works](#how-it-works)
@@ -42,31 +63,20 @@ Suggested command (3 test file(s)):
 
 ## How it works
 
-```
-                 ┌─────────────────┐
-   git diff  ──▶ │ Diff Parser      │──▶ changed files + changed line ranges
-                 └─────────────────┘
-                          │
-                          ▼
-                 ┌─────────────────┐
-                 │ AST Analyzer     │──▶ which functions/classes actually changed
-                 └─────────────────┘
-                          │
-                          ▼
-                 ┌─────────────────┐
-   whole repo ─▶ │ Import Graph     │──▶ directed graph: file → files it imports
-                 │ Builder          │    (built once by walking every .py file)
-                 └─────────────────┘
-                          │
-                          ▼
-                 ┌─────────────────┐
-                 │ Impact Resolver  │──▶ BFS backward through the graph: changed
-                 │                  │    file → every test that transitively
-                 │                  │    depends on it
-                 └─────────────────┘
-                          │
-                          ▼
-                 selective test list  →  `pytest test_a.py test_b.py ...`
+```mermaid
+flowchart TD
+    diff(["git diff"]) -->|"changed files +\nchanged line ranges"| dp["Diff Parser"]
+    dp -->|"which lines changed,\nper file"| aa["AST Analyzer"]
+    aa -->|"which functions / classes\nactually changed"| ir["Impact Resolver"]
+
+    repo(["whole repo\n(walked once)"]) --> gb["Import Graph Builder"]
+    gb -->|"directed graph:\nfile → files it imports"| ir
+
+    ir -->|"backward BFS:\nchanged file → every test that\ntransitively depends on it"| out(["selective test list\npytest test_a.py test_b.py ..."])
+
+    style diff fill:#1f2937,stroke:#374151,color:#fff
+    style repo fill:#1f2937,stroke:#374151,color:#fff
+    style out fill:#065f46,stroke:#047857,color:#fff
 ```
 
 Each stage is a separate, independently-tested module in
@@ -91,8 +101,7 @@ Concretely, for one changed file:
 
 - Python 3.11 or newer (`python3 --version`)
 - `git` installed and on your `PATH` (the tool shells out to it directly)
-- No API keys, no environment variables, no external services — this is a
-  fully local, offline static-analysis tool.
+- No API keys, no environment variables, no external services
 
 **Install**
 
@@ -102,7 +111,7 @@ cd test-impact-tool
 python3 -m venv .venv
 ```
 
-Activate the virtual environment (pick your OS):
+Activate the virtual environment:
 
 | OS | Command |
 |---|---|
@@ -110,16 +119,11 @@ Activate the virtual environment (pick your OS):
 | Windows (PowerShell) | `.venv\Scripts\Activate.ps1` |
 | Windows (cmd.exe) | `.venv\Scripts\activate.bat` |
 
-Then install the tool itself:
+Then:
 
 ```bash
 pip install -e .
-```
-
-That's it — no other setup. Confirm it worked:
-
-```bash
-python -m test_impact_tool --help
+python -m test_impact_tool --help   # confirms it worked
 ```
 
 ## Usage
@@ -136,7 +140,7 @@ python -m test_impact_tool --base main
 | `--repo <path>` | `.` | Path to the target repo being analyzed |
 | `--base <ref>` | `HEAD~1` | Git ref to diff *from* |
 | `--head <ref>` | `HEAD` | Git ref to diff *to* |
-| `--max-depth N` | unlimited | Cap the backward-BFS depth (see `impact_resolver.py` docstring for why unlimited is the deliberate default, not an oversight) |
+| `--max-depth N` | unlimited | Cap the backward-BFS depth (see `impact_resolver.py` docstring for why unlimited is the deliberate default) |
 
 `--repo` exists so you can point the tool at another checkout (e.g.
 `demo_repo/`) without `cd`-ing into it — most of the time you'll just
@@ -154,34 +158,13 @@ python3 -m venv .venv && source .venv/bin/activate   # Windows: see table above
 pip install -e .
 pip install pytest   # only needed to run demo_repo's own tests
 
-# demo_repo needs its own separate git history (see "The demo repo" below
-# for why) — this script builds it once:
+# demo_repo needs its own separate git history (see "The demo repo" below):
 bash demo_repo/setup_demo_history.sh
 
-# Run the analysis
 python -m test_impact_tool --repo demo_repo --base HEAD~1 --head HEAD
 ```
 
-Sample output (yours will match, since `setup_demo_history.sh` always
-produces the same three commits):
-
-```
-Test Impact Analysis  (HEAD~1..HEAD)
-============================================================
-
-Changed file:      app/math_utils.py
-Changed functions: add
-Affected tests:
-  - tests/test_api.py
-  - tests/test_math_utils.py
-  - tests/test_service.py
-
-============================================================
-Suggested command (3 test file(s)):
-  pytest tests/test_api.py tests/test_math_utils.py tests/test_service.py
-```
-
-Now actually run just that subset, and compare against the full suite:
+Then actually run just that subset, and compare against the full suite:
 
 ```bash
 cd demo_repo
@@ -189,15 +172,15 @@ python -m pytest -q                                                    # full su
 python -m pytest -q tests/test_api.py tests/test_math_utils.py tests/test_service.py  # selective: 8 tests
 ```
 
-### Running the tool's own unit tests
-
-These are the tests *for the tool itself* (26 of them), not for
-`demo_repo`:
+<details>
+<summary><strong>Running the tool's own unit tests (26 of them, separate from demo_repo)</strong></summary>
 
 ```bash
 cd test-impact-tool   # the outer repo root, not demo_repo
 python -m pytest tests/ -v
 ```
+
+</details>
 
 ## The demo repo and the benchmark
 
@@ -229,12 +212,14 @@ startup overhead dominates and the wall-clock difference is negligible
 even though the test-count reduction is still real. Both numbers are
 reported here honestly rather than picking whichever one looks better.
 
-**Correctness validation**: a real bug (an off-by-one in
-`service.compute_total`) was introduced on a throwaway branch, and the
-tool's selected subset (2 files) reported the *exact same* 3 failing
-tests as the full suite — proving the selective run doesn't trade
-correctness for speed. The branch itself was deleted to keep
-`demo_repo`'s shipped history clean; reproduce it yourself:
+<details>
+<summary><strong>Correctness validation: proving selective testing doesn't hide real failures</strong></summary>
+
+A real bug (an off-by-one in `service.compute_total`) was introduced on
+a throwaway branch, and the tool's selected subset (2 files) reported
+the *exact same* 3 failing tests as the full suite. The branch itself
+was deleted to keep `demo_repo`'s shipped history clean; reproduce it
+yourself:
 
 ```bash
 cd demo_repo
@@ -247,103 +232,135 @@ python -m pytest -q tests/test_api.py tests/test_service.py      # selective: sa
 git checkout master && git branch -D throwaway-test               # clean up
 ```
 
+</details>
+
 ## Known limitations
 
 - **Dynamic imports** (`importlib.import_module(...)`, `__import__(...)`)
-  are invisible to static AST analysis. A module loaded dynamically
-  won't show up as an edge in the import graph, so a change to it could
-  be under-selected. This is exactly why CI still runs the full suite on
-  `main` as a safety net (see `.github/workflows/selective-tests.yml`) —
-  selective testing speeds up PR feedback, it is never the sole gate.
+  are invisible to static AST analysis. This is exactly why CI still runs
+  the full suite on `main` as a safety net (see
+  `.github/workflows/selective-tests.yml`) — selective testing speeds up
+  PR feedback, it is never the sole gate.
 - **Non-Python changes** (config files, migrations, environment changes)
   are out of scope for v1 and aren't mapped to any tests.
 - **New files with no existing tests** are flagged explicitly
-  ("NO TEST COVERAGE FOUND") rather than silently producing an empty,
+  (`⚠ NO TEST COVERAGE FOUND`) rather than silently producing an empty,
   falsely-reassuring test list.
 - **God-module effect**: if a test file imports something nearly every
   module depends on, changing that shared module will select nearly the
-  whole suite. That's correct, conservative behavior, not a bug —
-  see `impact_resolver.py`'s module docstring for the reasoning.
-- Impact is resolved at **file granularity** (which test *files* to run),
-  not full call-graph granularity (which individual *test functions*
-  actually exercise the changed code path). Reporting which functions
-  changed (via the AST analyzer) is informational context for the CLI
-  output, not a filter on which tests run.
+  whole suite. That's correct, conservative behavior, not a bug — see
+  `impact_resolver.py`'s module docstring.
+- Impact is resolved at **file granularity**, not full call-graph
+  granularity. Reporting which functions changed is informational
+  context in the CLI output, not a filter on which tests run.
 - **Committed refs only, not working-tree diffs.** `--base`/`--head` are
-  git refs (commits, branches, tags) — the tool diffs two points in
-  history, not "my current uncommitted edits." Point it at two branches
-  or two commits; it isn't meant to answer "what should I test right
-  now, before I've committed anything." See the integration notes below
-  for how this shapes where it fits in a workflow.
+  git refs — the tool diffs two points in history, not "my current
+  uncommitted edits." See [`docs/INTEGRATING_WITH_A_REAL_PROJECT.md`](docs/INTEGRATING_WITH_A_REAL_PROJECT.md)
+  for how this shapes where it fits in a workflow (pre-push/CI, not
+  pre-commit).
 
 ## Troubleshooting
 
-**`pip install -e .` fails with "Multiple top-level packages discovered
-in a flat-layout"** — fixed as of this version (`pyproject.toml` now
-explicitly scopes package discovery to `test_impact_tool`). If you still
-hit this on an older checkout, add:
+<details>
+<summary><code>pip install -e .</code> fails with "Multiple top-level packages discovered in a flat-layout"</summary>
+
+Fixed as of this version — `pyproject.toml` explicitly scopes package
+discovery to `test_impact_tool`. If you still hit this on an older
+checkout, add:
 ```toml
 [tool.setuptools.packages.find]
 include = ["test_impact_tool*"]
 ```
+</details>
 
-**`FileNotFoundError` pointing at a doubled-up path** (e.g.
-`demo_repo/demo_repo/app/...`) — this means `demo_repo/.git` doesn't
-exist, so `git diff` fell through to the *outer* repo's `.git` instead
-and reported paths relative to the wrong root. Run
-`bash demo_repo/setup_demo_history.sh` first.
+<details>
+<summary><code>FileNotFoundError</code> pointing at a doubled-up path (e.g. <code>demo_repo/demo_repo/app/...</code>)</summary>
 
-**`git: command not found`** — install git and make sure it's on your
-`PATH`; the tool has no fallback and needs the real `git` binary.
+This means `demo_repo/.git` doesn't exist, so `git diff` fell through to
+the *outer* repo's `.git` instead and reported paths relative to the
+wrong root. Run `bash demo_repo/setup_demo_history.sh` first.
+</details>
 
-**Windows: `.venv\Scripts\Activate.ps1` fails with a script-execution
-error** — PowerShell blocks running local scripts by default. Run
+<details>
+<summary><code>git: command not found</code></summary>
+
+Install git and make sure it's on your `PATH` — the tool has no
+fallback and needs the real `git` binary.
+</details>
+
+<details>
+<summary>Windows: <code>.venv\Scripts\Activate.ps1</code> fails with a script-execution error</summary>
+
+PowerShell blocks running local scripts by default. Run
 `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` once in
 that terminal session, then retry activation. `cmd.exe`'s
 `.venv\Scripts\activate.bat` doesn't have this restriction.
+</details>
 
-**No affected tests found / "NO TEST COVERAGE FOUND"** — this is the
-tool doing its job correctly, not an error: either the change genuinely
-has no test coverage, or `--base`/`--head` don't bound the change you
-expect (double check with plain `git diff <base>..<head>` first).
+<details>
+<summary>No affected tests found / <code>NO TEST COVERAGE FOUND</code></summary>
 
-**macOS: `pip install -e .` seems to hang** — likely a slow first-time
-`networkx` wheel resolution over a poor connection, not a real hang;
-give it a minute, or pre-install with `pip install networkx` first to
-see progress output.
+This is the tool doing its job correctly, not an error: either the
+change genuinely has no test coverage, or `--base`/`--head` don't bound
+the change you expect (double check with plain `git diff <base>..<head>`
+first).
+</details>
+
+<details>
+<summary>macOS: <code>pip install -e .</code> seems to hang</summary>
+
+Likely a slow first-time `networkx` wheel resolution over a poor
+connection, not a real hang — give it a minute, or pre-install with
+`pip install networkx` first to see progress output.
+</details>
 
 ## FAQ
 
-**Why shell out to `git` instead of using GitPython?** One fewer
-dependency, and total transparency — the exact plumbing command run is
-visible in `diff_parser.py`, so anyone reviewing the tool's output can
-reproduce it by pasting the same command into their own terminal.
+<details>
+<summary>Why shell out to <code>git</code> instead of using GitPython?</summary>
 
-**Why is BFS depth unlimited by default instead of capped?** A capped
-depth silently breaks recall for anything imported deep in the chain.
-Unlimited is the safe default; `--max-depth` is an opt-in, visible
-trade-off for teams that want speed over recall on a pathologically deep
-or god-module-heavy graph. See `impact_resolver.py`'s module docstring
-for the full reasoning.
+One fewer dependency, and total transparency — the exact plumbing
+command run is visible in `diff_parser.py`, so anyone reviewing the
+tool's output can reproduce it by pasting the same command into their
+own terminal.
+</details>
 
-**How is this different from `pytest-testmon` or `pytest --picked`?**
+<details>
+<summary>Why is BFS depth unlimited by default instead of capped?</summary>
+
+A capped depth silently breaks recall for anything imported deep in the
+chain. Unlimited is the safe default; `--max-depth` is an opt-in,
+visible trade-off for teams that want speed over recall on a
+pathologically deep or god-module-heavy graph. See
+`impact_resolver.py`'s module docstring for the full reasoning.
+</details>
+
+<details>
+<summary>How is this different from <code>pytest-testmon</code> or <code>pytest --picked</code>?</summary>
+
 Those tools generally work at coverage or file-diff granularity within
 a single pytest run. This tool is a standalone, framework-agnostic CLI
 that reasons about the *import graph itself* ahead of time, so it can
-tell you the subset to run *before* invoking pytest at all — useful for
-deciding what to run in CI without needing a prior coverage database.
+tell you the subset to run *before* invoking pytest at all.
+</details>
 
-**Can this run on a monorepo with non-Python code (e.g. a JS frontend
-next to a Python backend)?** Yes, but scope it with `--repo` at the
-Python package root, not the monorepo root that also contains
-`node_modules/` etc. (`node_modules` is already skipped during the
-file walk, but the tool only ever reasons about `.py` files — it has
-nothing to say about changes to non-Python code.)
+<details>
+<summary>Can this run on a monorepo with non-Python code (e.g. a JS frontend next to a Python backend)?</summary>
 
-**Does this replace my test suite?** No — it's a pre-merge speed
-optimization with a full-suite safety net on `main`, not a replacement
-for running everything before a release. See
-`.github/workflows/selective-tests.yml` for the intended split.
+Yes, but scope it with `--repo` at the Python package root, not the
+monorepo root. `node_modules` is already skipped during the file walk,
+but the tool only ever reasons about `.py` files. See
+[`docs/INTEGRATING_WITH_A_REAL_PROJECT.md`](docs/INTEGRATING_WITH_A_REAL_PROJECT.md)
+for a full worked example.
+</details>
+
+<details>
+<summary>Does this replace my test suite?</summary>
+
+No — it's a pre-merge speed optimization with a full-suite safety net
+on `main`, not a replacement for running everything before a release.
+See `.github/workflows/selective-tests.yml` for the intended split.
+</details>
 
 ## Project structure
 
@@ -351,6 +368,7 @@ for running everything before a release. See
 test-impact-tool/
 ├── pyproject.toml
 ├── README.md
+├── LICENSE
 ├── test_impact_tool/
 │   ├── diff_parser.py       # git diff + changed line ranges
 │   ├── ast_analyzer.py      # changed functions/classes per file
@@ -358,7 +376,9 @@ test-impact-tool/
 │   ├── impact_resolver.py   # BFS reverse lookup, changed file -> tests
 │   └── cli.py               # argparse entrypoint
 ├── tests/                   # unit tests for the TOOL itself (26 tests)
-├── demo_repo/               # small target repo used for real measurements
+├── demo_repo/                # small target repo used for real measurements
+├── docs/
+│   └── INTEGRATING_WITH_A_REAL_PROJECT.md
 └── .github/workflows/selective-tests.yml
 ```
 
@@ -368,20 +388,18 @@ Each module is independently testable, so adding to the tool usually
 means touching one file plus its matching test file:
 
 - **New CLI flag** → `cli.py`'s `parse_args`, wire it into `run()`.
-- **New impact-selection rule** (e.g. treat config-file changes as
-  affecting everything) → `impact_resolver.py`; add a unit test in
-  `tests/test_impact_resolver.py` using a small synthetic graph, the
-  same pattern the existing tests use — no need to touch `demo_repo`.
+- **New impact-selection rule** → `impact_resolver.py`; add a unit test
+  in `tests/test_impact_resolver.py` using a small synthetic graph — no
+  need to touch `demo_repo`.
 - **New import syntax to recognize** (e.g. `importlib.import_module`
   calls) → `graph_builder.py`'s `build()` method, in the `ast.walk(tree)`
-  loop; add a fixture file under `tests/test_graph_builder.py`'s style.
+  loop.
 - **New output format** (e.g. `--format json`) → `cli.py`'s
   `_print_report`; keep `resolve()`'s return value (an `ImpactReport`
   dataclass) format-agnostic so both text and JSON renderers can share it.
 
 Run `python -m pytest tests/ -v` after any change — all 26 should stay
-green, and a change that breaks one is a signal the change has a
-side effect worth understanding before merging.
+green.
 
 ## Resume bullet
 
@@ -392,6 +410,7 @@ side effect worth understanding before merging.
 > preserving full pass/fail accuracy against the complete suite, verified
 > by injecting a real regression and confirming identical failure
 > detection between the full suite and the selected subset.
-#   T e s t - i m p a c t - t o o l 
- 
- 
+
+## License
+
+MIT — see [LICENSE](LICENSE).
