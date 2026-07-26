@@ -1,4 +1,4 @@
- test-impact-tool
+ #test-impact-tool
 
 A CLI tool that looks at a git diff and tells you the **minimal set of
 test files** that actually need to run to validate that change — instead
