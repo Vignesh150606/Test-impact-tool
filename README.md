@@ -1,4 +1,4 @@
-# test-impact-tool
+ test-impact-tool
 
 A CLI tool that looks at a git diff and tells you the **minimal set of
 test files** that actually need to run to validate that change — instead
@@ -392,5 +392,6 @@ side effect worth understanding before merging.
 > preserving full pass/fail accuracy against the complete suite, verified
 > by injecting a real regression and confirming identical failure
 > detection between the full suite and the selected subset.
-#   T e s t - i m p a c t - t o o l  
+#   T e s t - i m p a c t - t o o l 
+ 
  
